@@ -1,0 +1,43 @@
+import { Router } from 'express';
+import { Role } from '../../../generated/prisma/enums';
+import auth from '../../middleware/auth';
+import parseData from '../../middleware/parseData';
+import req_validator from '../../middleware/req_validation';
+import { image_Upload } from '../../utils/s3';
+import { userController } from './user.controller';
+import { statusUpdateValidator, updateProfileValidator } from './user.validator';
+
+const router = Router();
+
+// ---------- any logged-in user ----------
+router.get('/my-profile', auth(), userController.getMyProfile);
+
+// multipart/form-data: `data` (JSON string) + optional `picture` file. Plain JSON also works.
+router.patch(
+  '/update-my-profile',
+  auth(),
+  image_Upload.single('picture'),
+  parseData(),
+  updateProfileValidator,
+  req_validator(),
+  userController.updateMyProfile,
+);
+
+router.delete('/delete-account', auth(Role.CUSTOMER, Role.OWNER), userController.deleteMyAccount);
+
+// ---------- admin only ----------
+router.get('/', auth(Role.ADMIN), userController.allUsers);
+
+router.patch(
+  '/status/:id',
+  auth(Role.ADMIN),
+  statusUpdateValidator,
+  req_validator(),
+  userController.updateUserStatus,
+);
+
+router.delete('/delete-account/:id', auth(Role.ADMIN), userController.deleteUser);
+
+router.get('/:id', auth(Role.ADMIN), userController.userDetails);
+
+export const userRoutes = router;

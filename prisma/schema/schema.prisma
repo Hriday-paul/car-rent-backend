@@ -1,0 +1,208 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  OWNER
+  CUSTOMER
+}
+
+enum OtpType {
+  REGISTER
+  FORGOT_PASSWORD
+}
+
+model User {
+  id       String  @id @default(uuid())
+  name     String
+  email    String  @unique
+  phone    String?
+  whatsapp String?
+  address  String?
+
+  auth    Auth?
+  picture ProfilePicture?
+  otps    Otp[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cars Car[]
+  bookings Booking[]
+  payments Payment[]
+
+  @@map("users")
+}
+
+model Auth {
+  id         String  @id @default(uuid())
+  password   String
+  role       Role    @default(CUSTOMER)
+  isActive   Boolean @default(true)
+  isVerified Boolean @default(false)
+
+  lastLoginAt       DateTime?
+  passwordChangedAt DateTime  @default(now())
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([role])
+  @@map("auths")
+}
+
+model Otp {
+  id          String    @id @default(uuid())
+  code        String
+  type        OtpType
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  isVerified  Boolean   @default(false)
+  verifiedAt  DateTime?
+  expiredAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("otps")
+}
+
+model ProfilePicture {
+  id  String @id @default(uuid())
+  url String
+  key String
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("profile_pictures")
+}
+
+model Car{
+  id  String @id @default(uuid())
+
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  rate          Float? // Rate per hour
+
+  car_type      CarType @default(MINI_CAR)
+  brand         String?
+  model         String?
+  body_type     String?
+  mileage       Float?
+  year          Int?
+  engine        String?
+  color         String?
+  fuel_type     String?
+  transmission  String?
+  gear_box      String?
+  drive_type    DriveType?
+  air_condition Boolean?
+  seat          Int?
+
+  bookings Booking[]
+  pictures CarPicture[]
+
+  @@index([ownerId])
+  @@map("cars")
+}
+
+enum DriveType {
+  LEFT_HAND
+  RIGHT_HAND
+}
+
+enum CarType {
+  BUS
+  TRUCK
+  HIACE
+  MINI_CAR
+}
+
+model CarPicture {
+  id  String @id @default(uuid())
+  url String
+  key String
+
+  carId String
+  car   Car   @relation(fields: [carId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([carId])
+  @@map("car_pictures")
+}
+
+model Booking{
+  id  String @id @default(uuid())
+  customerId String
+  customer   User   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  carId String
+  car   Car   @relation(fields: [carId], references: [id], onDelete: Cascade)
+
+  contactName String
+  contactPhone String
+
+  amount Float
+
+  fromDate DateTime
+  toDate   DateTime
+
+  status BookingStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payment Payment?
+
+  @@index([customerId])
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELED
+  COMPLETED
+}
+
+model Payment{
+  id  String @id @default(uuid())
+  bookingId String @unique
+  booking   Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  tranId String @unique
+
+  customerId String
+  customer   User   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  amount Float
+  status PaymentStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([bookingId])
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELED
+  REFUNDED
+}
