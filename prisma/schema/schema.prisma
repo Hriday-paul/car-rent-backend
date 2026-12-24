@@ -43,7 +43,9 @@ model User {
 
 model Auth {
   id         String  @id @default(uuid())
-  password   String
+  password   String? // null for accounts created with a social login
+  isSocial   Boolean @default(false) // connected to a social login: password login is refused
+  googleId   String? @unique // Google account id (the "sub" claim)
   role       Role    @default(CUSTOMER)
   isActive   Boolean @default(true)
   isVerified Boolean @default(false)

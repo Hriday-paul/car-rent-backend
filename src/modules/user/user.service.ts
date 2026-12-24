@@ -10,7 +10,7 @@ import { deleteFromS3, uploadImageToS3 } from '../../utils/s3';
 /** Never include the whole `auth` relation: it holds the password hash */
 const publicUser = {
   picture: { select: { url: true, key: true } },
-  auth: { select: { role: true, isActive: true, isVerified: true, lastLoginAt: true } },
+  auth: { select: { role: true, isActive: true, isVerified: true, isSocial: true, lastLoginAt: true } },
 } satisfies Prisma.UserInclude;
 
 const EDITABLE_FIELDS = ['name', 'phone', 'whatsapp', 'address'];

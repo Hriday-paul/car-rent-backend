@@ -26,20 +26,20 @@ export const emailQueue = new Queue<TEmailJob>('email', {
 emailQueue.on('error', () => {});
 
 /**
- * Adds an email to the queue; `workers/email.worker.ts` sends it.
- * While Redis is down BullMQ waits forever, so give up after a few seconds instead of hanging the request.
+ * Queues an email. The Redis connection retries forever, so without a time limit a request
+ * would hang while Redis is down: this answers 503 instead.
  */
 export const addEmailJob = async (data: TEmailJob) => {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new AppError(httpStatus.SERVICE_UNAVAILABLE, 'Could not send the email. Please try again later')),
+      () => reject(new AppError(httpStatus.SERVICE_UNAVAILABLE, 'Email service is unavailable. Please try again later')),
       ENQUEUE_TIMEOUT_MS,
     );
   });
 
   try {
-    await Promise.race([emailQueue.add(jobs.email, data), timeout]);
+    return await Promise.race([emailQueue.add(jobs.email, data), timeout]);
   } finally {
     clearTimeout(timer);
   }

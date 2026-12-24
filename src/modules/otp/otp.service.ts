@@ -1,109 +1,161 @@
-import fs from 'fs/promises';
-import path from 'path';
-import bcrypt from 'bcrypt';
 import httpStatus from 'http-status';
-import jwt from 'jsonwebtoken';
-import { OtpType } from '../../../generated/prisma/enums';
-import config from '../../config';
 import AppError from '../../error/AppError';
-import { addEmailJob } from '../../queues/email.queue';
-import prisma from '../../shared/prisma';
+import jwt, { JwtPayload, Secret } from 'jsonwebtoken';
+import moment from 'moment';
+import config from '../../config';
 import { generateOtp } from '../../utils/otpGenerator';
-import { createAccessToken, verifyToken } from '../auth/auth.utils';
-
-const OTP_TTL_MINUTES = 10;
-
-const mailByType = {
-  [OtpType.REGISTER]: { subject: 'Your One Time OTP', template: 'otp_mail.html' },
-  [OtpType.FORGOT_PASSWORD]: { subject: 'Your reset password OTP', template: 'forgot_pass_mail.html' },
-} as const;
-
-/** Creates an OTP, queues its email, and returns the token that identifies this request */
-const sendOtp = async (user: { id: string; email: string }, type: OtpType) => {
-  const otp = generateOtp();
-  const code = await bcrypt.hash(otp, 10);
-
-  const [, request] = await prisma.$transaction([
-    // only the latest code of each type stays valid
-    prisma.otp.deleteMany({ where: { userId: user.id, type } }),
-    prisma.otp.create({
-      data: {
-        code,
-        type,
-        userId: user.id,
-        expiredAt: new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000),
-      },
-    }),
-  ]);
-
-  const { subject, template } = mailByType[type];
-  const html = await fs.readFile(path.join(process.cwd(), 'public', 'view', template), 'utf8');
-
-  await addEmailJob({
-    to: user.email,
-    subject,
-    html: html.replaceAll('{{otp}}', otp).replaceAll('{{email}}', () => user.email),
-  });
-
-  return jwt.sign({ userId: user.id, requestId: request.id }, config.jwt_auth_secret, {
-    expiresIn: OTP_TTL_MINUTES * 60,
-  });
-};
+import prisma from '../../shared/prisma';
+import fs from 'fs';
+import path from 'path';
+import bcrypt from 'bcrypt'
+import { addEmailJob } from '../../queues/email.queue';
 
 const verifyOtp = async (token: string, otp: string) => {
-  const { requestId, userId } = verifyToken(token, config.jwt_auth_secret);
 
-  const request = await prisma.otp.findFirst({ where: { id: requestId, userId } });
+  if (!token) {
+    throw new AppError(httpStatus.UNAUTHORIZED, 'You are not authorized');
+  }
+  let decode;
 
-  if (!request) {
-    throw new AppError(httpStatus.NOT_FOUND, 'Request does not exist. Please request a new OTP');
-  }
-  if (request.isVerified) {
-    throw new AppError(httpStatus.BAD_REQUEST, 'OTP already verified');
-  }
-  if (new Date() > request.expiredAt) {
-    throw new AppError(httpStatus.FORBIDDEN, 'OTP has expired. Please request a new one');
-  }
-
-  // count the attempt before comparing, so parallel guesses can not bypass the limit
-  const { count } = await prisma.otp.updateMany({
-    where: { id: request.id, attempts: { lt: request.maxAttempts } },
-    data: { attempts: { increment: 1 } },
-  });
-  if (count === 0) {
-    throw new AppError(httpStatus.FORBIDDEN, 'Too many wrong attempts. Please request a new OTP');
+  try {
+    decode = jwt.verify(
+      token,
+      config.jwt_auth_secret as Secret,
+    ) as JwtPayload;
+  } catch (err) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      'Session has expired. Please try to submit OTP within 10 minute',
+    );
   }
 
-  if (!(await bcrypt.compare(otp, request.code))) {
+  if (!decode?.requestId || !decode?.userId) {
+    throw new AppError(
+      httpStatus.UNAUTHORIZED,
+      'Invalid request',
+    );
+  }
+
+  const user = await prisma.user.findFirst({ where: { id: decode?.userId }, include: { auth: true } });
+
+  const OtpRequest = await prisma.otp.findFirst({ where: { id: decode?.requestId } });
+
+  if (!user || !user?.auth) {
+    throw new AppError(httpStatus.NOT_FOUND, 'Account does not exist');
+  }
+  if (!OtpRequest) {
+    throw new AppError(httpStatus.NOT_FOUND, 'Request does not exist');
+  }
+  if (OtpRequest?.isVerified) {
+    throw new AppError(httpStatus.NOT_FOUND, 'Otp already verified');
+  }
+  if (OtpRequest?.type == "REGISTER" && user?.auth?.isVerified) {
+    throw new AppError(httpStatus.NOT_FOUND, 'Account already verified');
+  }
+
+  if (new Date() > OtpRequest?.expiredAt) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      'OTP has expired. Please try to submit OTP within 10 minute',
+    );
+  }
+
+  const otpMatched = await bcrypt.compare(otp, OtpRequest?.code);
+
+  if (!otpMatched) {
     throw new AppError(httpStatus.BAD_REQUEST, 'OTP did not match');
   }
 
-  const auth = await prisma.$transaction(async tx => {
+  await prisma.$transaction(async (tx) => {
     await tx.otp.update({
-      where: { id: request.id },
-      data: { isVerified: true, verifiedAt: new Date() },
+      where: { id: OtpRequest?.id },
+      data: {
+        isVerified: true,
+        verifiedAt: new Date(),
+      },
     });
 
-    return request.type === OtpType.REGISTER
-      ? tx.auth.update({ where: { userId }, data: { isVerified: true } })
-      : tx.auth.findUniqueOrThrow({ where: { userId } });
+    if (OtpRequest?.type === "REGISTER") {
+      await tx.auth.update({
+        where: { id: user?.auth?.id },
+        data: {
+          isVerified: true,
+        },
+      });
+    }
   });
 
-  return { accessToken: createAccessToken({ userId, role: auth.role }) };
+  const jwtPayload = {
+    role: user?.auth?.role,
+    userId: user?.id,
+    requestId: OtpRequest?.id
+  };
+
+  const accessToken = jwt.sign(jwtPayload, config.jwt_access_secret as Secret, {
+    expiresIn: 60 * 30, //30 minutes
+  });
+
+  return { user, accessToken: accessToken };
 };
 
-/** Resends the signup OTP. For a password reset, call forgot-password again. */
 const resendOtp = async (email: string) => {
-  const user = await prisma.user.findUnique({ where: { email }, include: { auth: true } });
+  const user = await prisma.user.findFirst({ where: { email }, include: { auth: true } })
 
   if (!user) {
-    throw new AppError(httpStatus.NOT_FOUND, 'Account does not exist');
-  }
-  if (user.auth?.isVerified) {
-    throw new AppError(httpStatus.BAD_REQUEST, 'Account already verified');
+    throw new AppError(httpStatus.BAD_REQUEST, 'User not found');
   }
 
-  return { token: await sendOtp(user, OtpType.REGISTER) };
+  const otp = generateOtp();
+  const expiresAt = moment().add(10, 'minute').toDate();
+
+  const hashedOtp = await bcrypt.hash(otp, 10);
+
+  //create a new otp request
+  const requestedOtp = await prisma.otp.create({
+    data: {
+      code: hashedOtp,
+      expiredAt: expiresAt,
+      createdAt: new Date(),
+      isVerified: false,
+      type: "REGISTER",
+      userId: user?.id
+    }
+  })
+
+  const jwtPayload = {
+    userId: user?.id,
+    role: user?.auth?.role,
+    requestId: requestedOtp?.id
+  };
+
+  const token = jwt.sign(jwtPayload, config.jwt_auth_secret as Secret, {
+    expiresIn: '10m',
+  });
+
+  const otpEmailPath = path.join(
+    process.cwd(),
+    'public',
+    'view',
+    'otp_mail.html'
+  );
+
+  if (user) {
+    await addEmailJob(
+      {
+        to: user?.email,
+        subject: "Your One Time OTP",
+        html: fs
+          .readFileSync(otpEmailPath, 'utf8')
+          .replace('{{otp}}', otp)
+          .replace('{{email}}', user?.email),
+      },
+    );
+  }
+
+  return token;
 };
 
-export const otpServices = { sendOtp, verifyOtp, resendOtp };
+export const otpServices = {
+  verifyOtp,
+  resendOtp,
+};

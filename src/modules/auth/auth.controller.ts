@@ -8,7 +8,7 @@ import { getOtpToken } from './auth.utils';
 
 const createUser = catchAsync(async (req, res) => {
   const user = await authService.createUser(req.body);
-  const otpToken = await otpServices.sendOtp(user, OtpType.REGISTER);
+  const otpToken = await otpServices.resendOtp(user?.email);
 
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
@@ -20,6 +20,16 @@ const createUser = catchAsync(async (req, res) => {
 
 const loginUser = catchAsync(async (req, res) => {
   const result = await authService.loginUser(req.body);
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Logged in successfully',
+    data: result,
+  });
+});
+
+const socialLogin = catchAsync(async (req, res) => {
+  const result = await authService.socialLogin(req.body);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -69,6 +79,7 @@ const refreshToken = catchAsync(async (req, res) => {
 export const authController = {
   createUser,
   loginUser,
+  socialLogin,
   changePassword,
   forgotPassword,
   resetPassword,

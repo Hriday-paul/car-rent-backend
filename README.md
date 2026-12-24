@@ -45,6 +45,7 @@ Base path: `/api/v1`. Responses use `{ success, message, data, meta? }`.
 | POST | `/auth/verify-otp` | `otp` | Needs the OTP token |
 | POST | `/auth/resend-otp` | `email` | Signup OTP only |
 | POST | `/auth/login` | `email, password` | Returns `user, accessToken, refreshToken` |
+| POST | `/auth/login/social` | `idToken, role?` | `idToken` is the Firebase ID token of a Google login. Logs in, connects the account with the same email, or creates one. Same response as login |
 | POST | `/auth/refresh` | `refreshToken` | |
 | POST | `/auth/forgot-password` | `email` | Returns an OTP `token` |
 | PATCH | `/auth/reset-password` | `newPassword, confirmPassword` | Needs the same OTP token, after `verify-otp` |
@@ -64,6 +65,16 @@ Send the access token as `Authorization: Bearer <token>`. Send the OTP token in 
 | GET | `/users/:id` | Admin |
 | PATCH | `/users/status/:id` | Admin. `{ "status": false }` blocks the user |
 | DELETE | `/users/delete-account/:id` | Admin |
+
+### Cars
+
+| Method | Path | Access | Body |
+| --- | --- | --- | --- |
+| POST | `/cars` | Owner | `rate, brand, model` required. Optional: `car_type` (`BUS`, `TRUCK`, `HIACE`, `MINI_CAR`), `drive_type` (`LEFT_HAND`, `RIGHT_HAND`), `body_type, engine, color, fuel_type, transmission, gear_box` (text), `mileage, year, seat` (numbers), `air_condition` (boolean) |
+| PATCH | `/cars/:id` | Owner of the car, admin | Any of the fields above, at least one. `null` clears an optional field |
+| DELETE | `/cars/:id` | Owner of the car, admin | Refused with 409 while the car has a `PENDING` or `CONFIRMED` booking |
+
+JSON only: car pictures cannot be uploaded yet. Fields not listed are ignored, so `ownerId` always comes from the access token.
 
 ## Structure
 

@@ -12,6 +12,7 @@ import {
   loginAccountValidator,
   refreshTokenValidator,
   resetPasswordValidator,
+  socialLoginValidator,
 } from './auth.validator';
 
 const router = Router();
@@ -31,6 +32,15 @@ router.post(
   loginAccountValidator,
   req_validator(),
   authController.loginUser,
+);
+
+// Firebase idToken: logs in, or creates the account when it is new
+router.post(
+  '/login/social',
+  rateLimiter(10),
+  socialLoginValidator,
+  req_validator(),
+  authController.socialLogin,
 );
 
 router.post('/refresh', refreshTokenValidator, req_validator(), authController.refreshToken);

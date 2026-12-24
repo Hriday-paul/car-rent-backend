@@ -36,6 +36,13 @@ export const adminCreateAccountValidator = accountRules(Object.values(Role));
 
 export const loginAccountValidator = [emailRule(), requiredString('password')];
 
+/** `role` is only used when the account is new */
+export const socialLoginValidator = [
+  requiredString('idToken'),
+  body('role').optional().isIn([Role.CUSTOMER, Role.OWNER])
+    .withMessage(`role must be one of: ${Role.CUSTOMER}, ${Role.OWNER}`),
+];
+
 export const refreshTokenValidator = [requiredString('refreshToken')];
 
 export const forgotPasswordValidator = [emailRule()];

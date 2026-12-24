@@ -46,6 +46,7 @@ Typical chain: `rateLimiter(n)` → `auth(...roles)` → multer (`utils/s3`) →
 
 - **Signup:** `signup` → OTP email + OTP token → `verify-otp` → account verified → `login`.
 - **Password reset:** `forgot-password` → OTP email + OTP token → `verify-otp` → `reset-password` with the same OTP token. The request is deleted afterwards, so it works once.
+- **Google login:** `POST /auth/login/social` verifies the Firebase ID token against Google's public keys (`utils/firebase.ts`, no service account needed) and accepts only the Google provider, then finds the account by `googleId`, or links the one with the same email, or creates one with the chosen role (default `CUSTOMER`). Linking an account whose email was never verified drops its password and role, because someone else may have created it. Connected accounts get `isSocial: true`: password login, forgot-password and change-password then answer 400. Their Google picture is stored with an empty S3 `key`.
 - **OTP rules:** stored hashed, valid 10 minutes, 5 attempts, and a new code replaces the previous one of the same type.
 - **Passwords:** bcrypt with `PASSWORD_PEPPER` added. Changing the pepper makes every existing password invalid.
 - Refresh tokens are not stored, so a password change does not end existing sessions.
@@ -93,5 +94,5 @@ Images go through multer in memory (10 MB; png, jpg, webp) to S3 under a random 
 
 - App settings are read in `src/config/index.ts`. The server refuses to start without `DATABASE_URL`, `PASSWORD_PEPPER` and the three JWT secrets. Exceptions that read `process.env` directly: `prisma.config.ts` and the `ADMIN_*` values in `scripts/seedAdmin.ts`.
 - `CLIENT_URL` is the comma-separated CORS allow-list.
-- Required services: PostgreSQL and Redis. Optional: SMTP (Gmail) and AWS S3.
+- Required services: PostgreSQL and Redis. Optional: SMTP (Gmail), AWS S3 and Google login (`FIREBASE_PROJECT_ID`; without it the endpoint returns 503).
 - Rate limits are counted in memory per route and IP, so they reset on restart and are not shared between several instances.

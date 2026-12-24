@@ -4,5 +4,6 @@ import config from '../config';
 export const hashPassword = (password: string) =>
   bcrypt.hash(password + config.password_pepper, config.bcrypt_salt_rounds);
 
-export const comparePassword = (password: string, hash: string) =>
-  bcrypt.compare(password + config.password_pepper, hash);
+/** `hash` is null for accounts that only use Google login: no password matches those */
+export const comparePassword = async (password: string, hash: string | null) =>
+  hash !== null && bcrypt.compare(password + config.password_pepper, hash);

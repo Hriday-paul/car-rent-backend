@@ -48,8 +48,9 @@ Each `src/modules/<name>/` follows:
 | `auth` | `/api/v1/auth` | Signup, login, refresh, forgot, reset and change password. `auth.utils.ts` creates and verifies tokens |
 | `otp` | under `/api/v1/auth` | Sends and verifies OTPs. Has no router: its routes are in `auth.rout.ts` |
 | `user` | `/api/v1/users` | Own profile; admin list, details, block and delete |
+| `car` | `/api/v1/cars` | Add, edit and delete cars. `CAR_FIELDS` in `car.validator.ts` is the allow-list the service writes |
 
-Not built yet: `car`, `booking` and `payment` (database models only).
+Not built yet: car list, details and pictures, `booking` and `payment` (database models only).
 
 Naming: route files and variables use `rout`, not `route`. The OTP validator is `otp.validation.ts`.
 

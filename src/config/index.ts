@@ -17,6 +17,7 @@ export default {
   client_urls: (process.env.CLIENT_URL || 'http://localhost:3000')
     .split(',')
     .map(url => url.trim()),
+  SERVER_URL: process.env.SERVER_URL,
   database_url: required('DATABASE_URL'),
 
   bcrypt_salt_rounds: Number(process.env.BCRYPT_SALT_ROUNDS) || 12,
@@ -25,6 +26,9 @@ export default {
   jwt_auth_secret: required('JWT_AUTH_SECRET'),
   jwt_access_secret: required('JWT_ACCESS_SECRET'),
   jwt_refresh_secret: required('JWT_REFRESH_SECRET'),
+
+  // optional: Google login answers 503 without it
+  firebase_project_id: process.env.FIREBASE_PROJECT_ID,
 
   nodemailer_host_email: process.env.NODEMAILER_HOST_EMAIL,
   nodemailer_host_pass: process.env.NODEMAILER_HOST_PASS,
