@@ -100,6 +100,9 @@ model Car{
 
   rate          Float? // Rate per hour
 
+  title String 
+  description String?
+
   car_type      CarType @default(MINI_CAR)
   brand         String?
   model         String?
@@ -117,6 +120,9 @@ model Car{
 
   bookings Booking[]
   pictures CarPicture[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([ownerId])
   @@map("cars")

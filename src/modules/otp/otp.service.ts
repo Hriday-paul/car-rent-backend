@@ -8,7 +8,8 @@ import prisma from '../../shared/prisma';
 import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcrypt'
-import { addEmailJob } from '../../queues/email.queue';
+import {  emailQueue } from '../../queues/email.queue';
+import { jobs } from '../../queues/jobs.name';
 
 const verifyOtp = async (token: string, otp: string) => {
 
@@ -140,7 +141,7 @@ const resendOtp = async (email: string) => {
   );
 
   if (user) {
-    await addEmailJob(
+    await emailQueue.add(jobs.email,
       {
         to: user?.email,
         subject: "Your One Time OTP",

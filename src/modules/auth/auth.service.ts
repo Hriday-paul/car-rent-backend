@@ -16,7 +16,8 @@ import moment from 'moment';
 import bcrypt from 'bcrypt';
 import path from 'path';
 import fs from 'fs';
-import { addEmailJob } from '../../queues/email.queue';
+import { emailQueue } from '../../queues/email.queue';
+import { jobs } from '../../queues/jobs.name';
 
 type TCreateUser = {
   name: string;
@@ -243,7 +244,7 @@ const forgotPassword = async (email: string) => {
   );
 
   // pass the email sending task to the email queue to be processed by the worker
-  await addEmailJob(
+  await emailQueue.add(jobs.email,
     {
       to: user?.email,
       subject: "Your reset password OTP is",

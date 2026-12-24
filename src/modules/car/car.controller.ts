@@ -4,6 +4,8 @@ import sendResponse from '../../utils/sendResponse';
 import { carService } from './car.service';
 import config from '../../config';
 import AppError from '../../error/AppError';
+import pick from '../../shared/pick';
+import { PaginateOptions } from '../../helper/pagination.helper';
 
 const createCar = catchAsync(async (req, res) => {
   const files = req.files as Express.Multer.File[];
@@ -40,8 +42,8 @@ const updateCar = catchAsync(async (req, res) => {
 
   req.body.images = images;
 
-  const result = await carService.updateCarById(req.params.id, req.body, req?.user?.id);
-  
+  const result = await carService.updateCarById(req.params.id, req.body, req?.user);
+
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -50,8 +52,22 @@ const updateCar = catchAsync(async (req, res) => {
   });
 });
 
+const allCars = catchAsync(async (req, res) => {
+  const { data, meta } = await carService.getCars(
+    pick(req.query, ['searchTerm', 'carType', 'brand']),
+    pick(req.query, PaginateOptions),
+  );
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Cars retrieved successfully',
+    data,
+    meta,
+  });
+});
+
 const deleteCar = catchAsync(async (req, res) => {
-  await carService.deleteCarById(req.params.id, req.user.id);
+  await carService.deleteCarById(req.params.id, req.user);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -59,4 +75,4 @@ const deleteCar = catchAsync(async (req, res) => {
   });
 });
 
-export const carController = { createCar, updateCar, deleteCar };
+export const carController = { createCar, updateCar, deleteCar, allCars };

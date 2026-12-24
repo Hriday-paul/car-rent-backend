@@ -12,6 +12,8 @@ const router = Router();
 // only owners list cars
 router.post('/', auth(Role.OWNER), image_Upload.array('images'), parseData(), addCarValidator, req_validator(), carController.createCar);
 
+router.get('/', carController.allCars);
+
 // owners change their own cars, admins any car (checked in the service)
 router.patch(
   '/:id',
