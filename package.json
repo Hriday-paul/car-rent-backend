@@ -16,7 +16,6 @@
   "license": "ISC",
   "dependencies": {
     "@prisma/client": "^6.19.0",
-    "@types/stripe": "^8.0.416",
     "bcrypt": "^6.0.0",
     "bullmq": "^5.81.6",
     "cookie-parser": "^1.4.7",
@@ -32,7 +31,8 @@
     "moment": "^2.31.0",
     "multer": "^2.1.1",
     "nodemailer": "^11.1.0",
-    "prisma": "^6.19.0"
+    "prisma": "^6.19.0",
+    "stripe": "^23.4.0"
   },
   "devDependencies": {
     "@types/bcrypt": "^5.0.2",

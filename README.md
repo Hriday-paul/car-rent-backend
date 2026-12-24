@@ -1,6 +1,6 @@
 # Car Rental (Backend)
 
-Express + TypeScript + Prisma + PostgreSQL boilerplate with authentication and three roles: `ADMIN`, `OWNER`, `CUSTOMER`.
+The API of the car rental platform: owners list cars, customers book and pay for them (Stripe), admins manage users. Express + TypeScript + Prisma (PostgreSQL) + BullMQ (Redis). Three roles: `ADMIN`, `OWNER`, `CUSTOMER`.
 
 ## Getting started
 
@@ -60,10 +60,10 @@ Send the access token as `Authorization: Bearer <token>`. Send the OTP token in 
 | GET | `/users/my-profile` | Any role |
 | PATCH | `/users/update-my-profile` | Any role. JSON, or form-data with `data` (JSON string) and `picture` |
 | DELETE | `/users/delete-account` | Customer, owner |
-| GET | `/users?searchTerm&role&page&limit&sortBy&sortOrder` | Admin |
-| POST | `/users` | Admin. Adds a verified user with any role |
+| GET | `/users?searchTerm&role&page&limit&sortBy&sortOrder` | Admin. Customers and owners only (admins are not listed); `role`: `CUSTOMER` or `OWNER` |
 | GET | `/users/:id` | Admin |
-| PATCH | `/users/status/:id` | Admin. `{ "status": false }` blocks the user |
+| PATCH | `/users/status/:id` | Admin. `{ "status": false }` blocks the user, `true` unblocks. Not for admin accounts |
+| PATCH | `/users/role/:id` | Admin. `{ "role": "CUSTOMER" \| "OWNER" }`. Refused for admins (403), for an owner who still has cars and for a customer with `PENDING` or `CONFIRMED` bookings (409) |
 | DELETE | `/users/delete-account/:id` | Admin |
 
 ### Cars
@@ -93,6 +93,23 @@ Send the access token as `Authorization: Bearer <token>`. Send the OTP token in 
 
 Status changes: `PENDING` → `CONFIRMED` or `CANCELED`; `CONFIRMED` → `CANCELED` or `COMPLETED`; `CANCELED` and `COMPLETED` are final. Customers cannot change a booking (403). The car's owner can only confirm or cancel, at any time. Only admins can mark a booking `COMPLETED`; admins can make any of these changes at any time. A change that loses a race with another one answers 409.
 
+### Payments
+
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| GET | `/payments/confirm-payment?sessionId` | Stripe redirect | Stripe Checkout's `success_url`. Reads the payment from the session's `client_reference_id`, marks it `PAID` only if the session is complete, paid, and for the payment's amount in USD, then redirects to `BASE_URL + PAYMENT_SUCCESS_URL`; every other outcome redirects to `BASE_URL + PAYMENT_CANCEL_URL`. Repeated calls are harmless |
+| GET | `/payments?status&page&limit&sortBy&sortOrder` | Admin | Every payment with `customer { id, name, email, phone, picture }` and `booking { id, fromDate, toDate, status, car { id, title, brand, model, pictures (first) } }`. `sortBy`: `createdAt` (default), `amount` |
+
+The two result pages (`public/payment-success.html`, `public/payment-cancel.html`) link back to the website: `src/index.ts` fills in their `{{clientUrl}}` from the first `CLIENT_URL` origin.
+
+### Stats
+
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| GET | `/stats/admin` | Admin | `users { total, customers, owners }`, `cars { total }`, `bookings { total, pending, confirmed, completed, canceled }`, `payments { received, paidCount, pendingCount, refunded }` (USD; `received` counts `PAID` only) and `usersJoinedByMonth: [{ month: "YYYY-MM", count }]` for the last 12 months (UTC, admins not counted) |
+
+Stripe settings: `STRIPE_API_SECRET`, and `BASE_URL` = this server's public origin (the return URL is built from it).
+
 Car pictures are saved on the server's disk in `public/uploads/cars/` and served at `/uploads/cars/<file>` (outside `/api/v1`). Their URL starts with the origin of `SERVER_URL`, so set it to an address the frontend can reach. Removed pictures and deleted cars delete their files, and so does a request that fails after the upload. Fields not listed are ignored, so `ownerId` always comes from the access token.
 
 ## Structure
@@ -103,7 +120,7 @@ src/
   config/             # environment variables (required ones are checked at startup)
   middleware/         # auth(roles), rate limiter, validation, error handler
   modules/
-    auth/  otp/  user/   # rout -> validator -> controller -> service
+    auth/  otp/  user/  car/  booking/  payment/  stats/   # rout -> validator -> controller -> service
   redis/              # Redis connection used by BullMQ
   queues/             # BullMQ queues + job names
   workers/            # BullMQ workers (index.ts imports the active ones)

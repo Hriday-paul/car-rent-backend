@@ -247,7 +247,7 @@ const forgotPassword = async (email: string) => {
   await emailQueue.add(jobs.email,
     {
       to: user?.email,
-      subject: "Your reset password OTP is",
+      subject: "Your Car Rental password reset code",
       html: fs
         .readFileSync(otpEmailPath, 'utf8')
         .replace('{{otp}}', otp)

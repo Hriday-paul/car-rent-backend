@@ -144,7 +144,7 @@ const resendOtp = async (email: string) => {
     await emailQueue.add(jobs.email,
       {
         to: user?.email,
-        subject: "Your One Time OTP",
+        subject: "Your Car Rental verification code",
         html: fs
           .readFileSync(otpEmailPath, 'utf8')
           .replace('{{otp}}', otp)

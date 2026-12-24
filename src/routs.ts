@@ -4,6 +4,7 @@ import { bookingRoutes } from './modules/booking/booking.rout';
 import { carRoutes } from './modules/car/car.rout';
 import { userRoutes } from './modules/user/user.rout';
 import { PaymentRoutes } from './modules/payment/payment.rout';
+import { statsRoutes } from './modules/stats/stats.rout';
 
 const router = Router();
 
@@ -16,6 +17,7 @@ const moduleRoutes = [
         path: '/payments',
         route: PaymentRoutes,
     },
+  { path: '/stats', route: statsRoutes },
 
 ];
 

@@ -37,33 +37,22 @@ export const createCheckoutSession = async (payload: IPayload) => {
 
     customer_email: payload?.user_email ?? undefined,
 
-    success_url: `${config.SERVER_URL}/payments/confirm-payment?sessionId={CHECKOUT_SESSION_ID}&paymentId=${payload?.paymentId}`,
+    // the API is mounted at /api/v1 on BASE_URL (this server's public origin)
+    success_url: `${config.BASE_URL}/api/v1/payments/confirm-payment?sessionId={CHECKOUT_SESSION_ID}`,
+
+    // ties the session to our payment: confirm-payment reads the payment from the session, never from the URL
+    client_reference_id: payload.paymentId,
+    metadata: { paymentId: payload.paymentId },
 
     cancel_url: `${config?.BASE_URL}${config?.cancel_url}`,
 
-    // `${config.server_url}/payments/cancel?paymentId=${payload?.paymentId}`,
     mode: 'payment',
     payment_intent_data: {
       transfer_group: `order_${payload.paymentId}`,
     },
-    // metadata: {
-    //   user: JSON.stringify({
-    //     paymentId: payment.id,
-    //   }),
-    // },
     invoice_creation: {
       enabled: true,
     },
-    // customer: payload?.customerId,
-    // payment_intent_data: {
-    //   metadata: {
-    //     payment: JSON.stringify({
-    //       ...payment,
-    //     }),
-    //   },
-    // },
-    // payment_method_types: ['card', "us_bank_account"],
-    // payment_method_types: ['card'], //, 'paypal'
   });
 
   return paymentGatewayData;

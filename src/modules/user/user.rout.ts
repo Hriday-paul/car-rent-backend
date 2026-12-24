@@ -5,7 +5,7 @@ import parseData from '../../middleware/parseData';
 import req_validator from '../../middleware/req_validation';
 import { localImageUpload } from '../../utils/localUpload';
 import { userController } from './user.controller';
-import { statusUpdateValidator, updateProfileValidator } from './user.validator';
+import { roleUpdateValidator, statusUpdateValidator, updateProfileValidator } from './user.validator';
 
 const router = Router();
 
@@ -37,6 +37,15 @@ router.patch(
   statusUpdateValidator,
   req_validator(),
   userController.updateUserStatus,
+);
+
+// body: { role: "CUSTOMER" | "OWNER" }
+router.patch(
+  '/role/:id',
+  auth(Role.ADMIN),
+  roleUpdateValidator,
+  req_validator(),
+  userController.updateUserRole,
 );
 
 router.delete('/delete-account/:id', auth(Role.ADMIN), userController.deleteUser);

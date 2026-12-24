@@ -1,20 +1,17 @@
 import { Router } from 'express';
 import auth from '../../middleware/auth';
-import req_validator from '../../middleware/req_validation';
 import { Role } from '../../../generated/prisma/enums';
-import { PaymentController } from './payment.controler';
+import { PaymentController } from './payment.controller';
 
 const router = Router();
 
-
-// router.get(
-//   '/paymentbyuserId/:id',
-//   auth(USER_ROLE.school_admin),
-//   paymentsController.getPaymentsByUserIdWithParams,
-// );
-
+// Stripe sends the browser here after checkout
 router.get('/confirm-payment',
     PaymentController.confirmPayment);
+
+// ---------- admin only ----------
+// ?page&limit&sortBy=createdAt|amount&sortOrder&status=PAID|PENDING|FAILED|CANCELED|REFUNDED
+router.get('/', auth(Role.ADMIN), PaymentController.allPayments);
 
 
 export const PaymentRoutes = router;

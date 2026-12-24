@@ -1,7 +1,13 @@
 import { body } from 'express-validator';
+import { Role } from '../../../generated/prisma/enums';
 
 export const statusUpdateValidator = [
   body('status').isBoolean({ strict: true }).withMessage('status must be boolean'),
+];
+
+/** Admins switch accounts between customer and owner; nobody is made admin through the API */
+export const roleUpdateValidator = [
+  body('role').isIn([Role.CUSTOMER, Role.OWNER]).withMessage(`role must be ${Role.CUSTOMER} or ${Role.OWNER}`),
 ];
 
 const optionalText = (field: string) =>

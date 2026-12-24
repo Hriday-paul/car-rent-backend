@@ -1,5 +1,5 @@
 import httpStatus from 'http-status';
-import { Prisma } from '../../../generated/prisma/client';
+import { BookingStatus, Prisma } from '../../../generated/prisma/client';
 import { Role } from '../../../generated/prisma/enums';
 import AppError from '../../error/AppError';
 import { paginationHelper, TPaginationOptions } from '../../helper/pagination.helper';
@@ -64,14 +64,15 @@ const allUsers = async (
     'createdAt', 'name', 'email',
   ]);
 
-  const where: Prisma.UserWhereInput = {};
+  // admins are not listed: they cannot be blocked, switched or deleted
+  const where: Prisma.UserWhereInput = { auth: { role: { not: Role.ADMIN } } };
 
   if (typeof query.searchTerm === 'string' && query.searchTerm) {
     const contains = { contains: query.searchTerm, mode: 'insensitive' as const };
     where.OR = [{ name: contains }, { email: contains }, { phone: contains }];
   }
-  if (Object.values(Role).includes(query.role as Role)) {
-    where.auth = { role: query.role as Role };
+  if (query.role === Role.CUSTOMER || query.role === Role.OWNER) {
+    where.auth = { role: query.role };
   }
 
   const [data, total] = await Promise.all([
@@ -96,6 +97,43 @@ const updateStatus = async (id: string, isActive: boolean) =>
     include: publicUser,
   });
 
+/**
+ * Switch an account between CUSTOMER and OWNER. Admin accounts can not be changed. Refused when
+ * the old role still has work only that role can reach:
+ * - an owner with cars: nobody could manage them, yet they stay listed and bookable
+ * - a customer with pending or confirmed bookings: they could no longer see or pay for them
+ */
+const updateRole = async (id: string, role: typeof Role.CUSTOMER | typeof Role.OWNER) =>
+  prisma.$transaction(async (tx) => {
+    const account = await tx.auth.findUnique({ where: { userId: id }, select: { role: true } });
+
+    if (!account) {
+      throw new AppError(httpStatus.NOT_FOUND, 'User not found');
+    }
+    if (account.role === Role.ADMIN) {
+      throw new AppError(httpStatus.FORBIDDEN, 'The role of an admin can not be changed');
+    }
+    if (account.role === role) {
+      throw new AppError(httpStatus.BAD_REQUEST, `This user is already ${role.toLowerCase()}`);
+    }
+
+    if (account.role === Role.OWNER) {
+      const cars = await tx.car.count({ where: { ownerId: id } });
+      if (cars > 0) {
+        throw new AppError(httpStatus.CONFLICT, `This owner has ${cars} car(s). Delete them before making the account a customer`);
+      }
+    } else {
+      const open = await tx.booking.count({
+        where: { customerId: id, status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] } },
+      });
+      if (open > 0) {
+        throw new AppError(httpStatus.CONFLICT, `This customer has ${open} open booking(s). They must be completed or canceled first`);
+      }
+    }
+
+    return tx.user.update({ where: { id }, data: { auth: { update: { role } } }, include: publicUser });
+  });
+
 /** Admin accounts can not be deleted */
 const deleteUser = async (id: string) => {
   const user = await prisma.user.delete({
@@ -108,4 +146,4 @@ const deleteUser = async (id: string) => {
   }
 };
 
-export const userService = { getUserById, updateProfile, allUsers, updateStatus, deleteUser };
+export const userService = { getUserById, updateProfile, allUsers, updateStatus, updateRole, deleteUser };
