@@ -70,11 +70,30 @@ Send the access token as `Authorization: Bearer <token>`. Send the OTP token in 
 
 | Method | Path | Access | Body |
 | --- | --- | --- | --- |
-| POST | `/cars` | Owner | `rate, brand, model` required. Optional: `car_type` (`BUS`, `TRUCK`, `HIACE`, `MINI_CAR`), `drive_type` (`LEFT_HAND`, `RIGHT_HAND`), `body_type, engine, color, fuel_type, transmission, gear_box` (text), `mileage, year, seat` (numbers), `air_condition` (boolean) |
-| PATCH | `/cars/:id` | Owner of the car, admin | Any of the fields above, at least one. `null` clears an optional field |
+| POST | `/cars` | Owner | multipart/form-data: `data` (JSON string) + `images` (1 to 10 PNG, JPEG or WebP files, 5 MB each). In `data`, `title, rate, brand, model` are required. Optional: `description`, `car_type` (`BUS`, `TRUCK`, `HIACE`, `MINI_CAR`), `drive_type` (`LEFT_HAND`, `RIGHT_HAND`), `body_type, engine, color, fuel_type, transmission, gear_box` (text), `mileage, year, seat` (numbers), `air_condition` (boolean) |
+| GET | `/cars?page&limit&sortBy&sortOrder&searchTerm&carType&brand` | Anyone | Public list. `carType` and `brand` take comma-separated values |
+| GET | `/cars/my-cars?page&limit&sortBy&sortOrder` | Owner | The logged-in owner's cars. `sortBy`: `createdAt` (default), `rate`, `title` |
+| GET | `/cars/:id` | Anyone | Car details with its pictures and the owner's `id, name, picture`. 404 if it does not exist |
+| PATCH | `/cars/:id` | Owner of the car, admin | Same multipart format. Any of the fields above, new `images`, or `dltCar: [{ carId: <picture id> }]` to remove pictures; at least one. The car must keep at least one picture. `null` clears an optional field |
 | DELETE | `/cars/:id` | Owner of the car, admin | Refused with 409 while the car has a `PENDING` or `CONFIRMED` booking |
 
-JSON only: car pictures cannot be uploaded yet. Fields not listed are ignored, so `ownerId` always comes from the access token.
+### Bookings
+
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| POST | `/bookings` | Customer | `carId, fromDate, toDate, contactName, contactPhone`. Dates are ISO 8601; `fromDate` in the future (at most 365 days ahead), 1 hour to 30 days long. `amount` = car `rate` × started hours, calculated by the server. Also creates a `PENDING` payment and a Stripe Checkout session; `data` is the checkout URL. 409 if the period overlaps a `PENDING` or `CONFIRMED` booking, or the car has no rate |
+| GET | `/bookings?status&carId&customerId&page&limit&sortBy&sortOrder` | Admin | Every booking |
+| GET | `/bookings/my-bookings?status&carId&page&limit&sortBy&sortOrder` | Customer | Own bookings |
+| GET | `/bookings/car-bookings?status&carId&page&limit&sortBy&sortOrder` | Owner | Bookings of own cars |
+| GET | `/bookings/car/:carId` | Anyone | `[{ fromDate, toDate }]` of the car's upcoming `PENDING` and `CONFIRMED` bookings |
+| GET | `/bookings/:id` | Customer, car owner, admin | |
+| PATCH | `/bookings/:id/status` | Car owner, admin | `{ status }`, see the rules below |
+
+`status` filters take comma-separated values. `sortBy`: `createdAt` (default), `fromDate`, `toDate`, `amount`. Each booking comes with `car { id, title, brand, model, rate, ownerId, pictures (first) }`, `customer { id, name, email, phone, picture }` (only the customer, the car's owner and admins can see a booking) and `payment { id, status, amount, tranId, createdAt }` or `null` while unpaid.
+
+Status changes: `PENDING` → `CONFIRMED` or `CANCELED`; `CONFIRMED` → `CANCELED` or `COMPLETED`; `CANCELED` and `COMPLETED` are final. Customers cannot change a booking (403). The car's owner can only confirm or cancel, at any time. Only admins can mark a booking `COMPLETED`; admins can make any of these changes at any time. A change that loses a race with another one answers 409.
+
+Car pictures are saved on the server's disk in `public/uploads/cars/` and served at `/uploads/cars/<file>` (outside `/api/v1`). Their URL starts with the origin of `SERVER_URL`, so set it to an address the frontend can reach. Removed pictures and deleted cars delete their files, and so does a request that fails after the upload. Fields not listed are ignored, so `ownerId` always comes from the access token.
 
 ## Structure
 
@@ -89,7 +108,7 @@ src/
   queues/             # BullMQ queues + job names
   workers/            # BullMQ workers (index.ts imports the active ones)
   scripts/seedAdmin.ts
-  utils/              # mail, S3, passwords, responses
+  utils/              # mail, local uploads, passwords, responses
   routs.ts            # register new modules here
 ```
 

@@ -179,6 +179,7 @@ model Booking{
   payment Payment?
 
   @@index([customerId])
+  @@index([carId, status])
 }
 
 enum BookingStatus {

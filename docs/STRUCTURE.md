@@ -8,7 +8,6 @@ src/
   index.ts           Express app: middleware, CORS, /api/v1 mount, imports workers
   routs.ts           moduleRoutes[] — module routers are registered here
   config/            Reads and checks environment variables
-  constants/         aws.ts (S3 client)
   error/             AppError + Multer/Prisma error mappers
   helper/            pagination.helper (page, limit, sort allow-list, meta)
   interface/         Shared TypeScript types
@@ -20,7 +19,7 @@ src/
   redis/             index.ts (connectionInfo for BullMQ)
   scripts/           seedAdmin.ts (npm run seed:admin)
   shared/            prisma.ts (PrismaClient singleton), pick.ts
-  utils/             catchAsync, sendResponse, s3 (multer + upload), mailSender,
+  utils/             catchAsync, sendResponse, localUpload (every upload: multer to public/uploads, URLs, cleanup), mailSender,
                      otpGenerator, password (hash + compare)
 prisma/
   schema/            schema.prisma — all models and enums
@@ -28,7 +27,10 @@ prisma/
 prisma.config.ts     Prisma CLI config (schema folder, database URL)
 generated/prisma/    Generated Prisma client (gitignored) — import from here
 types/express/       Adds req.user to the Express Request type
-public/view/         HTML email templates ({{otp}}, {{email}}); not served over HTTP
+public/              Served as static files from the site root (e.g. /payment-success.html): anything put here is public
+public/*.html        Pages Stripe returns to (PAYMENT_SUCCESS_URL, PAYMENT_CANCEL_URL)
+public/view/         HTML email templates ({{otp}}, {{email}}); also reachable at /view/...
+public/uploads/      Uploaded images (gitignored), served at /uploads
 docs/                This documentation
 ```
 
@@ -50,7 +52,9 @@ Each `src/modules/<name>/` follows:
 | `user` | `/api/v1/users` | Own profile; admin list, details, block and delete |
 | `car` | `/api/v1/cars` | Add, edit and delete cars. `CAR_FIELDS` in `car.validator.ts` is the allow-list the service writes |
 
-Not built yet: car list, details and pictures, `booking` and `payment` (database models only).
+| `booking` | `/api/v1/bookings` | Create, list, view and change the status of bookings. Status rules are in `updateBookingStatus` in `booking.service.ts` |
+
+Not built yet: `payment` (database model only).
 
 Naming: route files and variables use `rout`, not `route`. The OTP validator is `otp.validation.ts`.
 

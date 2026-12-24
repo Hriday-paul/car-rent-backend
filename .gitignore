@@ -136,3 +136,7 @@ firebase.json
 generated
 
 firebase.json
+
+# uploaded images (car pictures)
+public/uploads
+

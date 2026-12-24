@@ -3,7 +3,7 @@ import { CarType, DriveType } from '../../../generated/prisma/enums';
 
 /** Every field a car request may set. The service saves only these, so ownerId can never come from the body. */
 export const CAR_FIELDS = [
-  'rate', 'car_type', 'brand', 'model', 'body_type', 'mileage', 'year', 'engine', 'color',
+  'title', 'description', 'rate', 'car_type', 'brand', 'model', 'body_type', 'mileage', 'year', 'engine', 'color',
   'fuel_type', 'transmission', 'gear_box', 'drive_type', 'air_condition', 'seat',
 ] as const;
 
@@ -17,6 +17,11 @@ const named = (text: string) => (_value: unknown, { path }: { path: string }) =>
 
 /** Fields that are optional both when adding and when editing a car. null clears them. */
 const optionalCarRules = [
+  body('description')
+    .optional({ values: 'null' })
+    .isString().withMessage('description must be a string').bail()
+    .trim().isLength({ max: 2000 }).withMessage('description must be at most 2000 characters'),
+
   body('car_type')
     .optional()
     .isIn(carTypes).withMessage(`car_type must be one of: ${carTypes.join(', ')}`),
@@ -51,8 +56,14 @@ const optionalCarRules = [
     .isBoolean({ strict: true }).withMessage('air_condition must be true or false'),
 ];
 
-// POST /cars: rate, brand and model are required
+// POST /cars: title, rate, brand and model are required (and at least one image, checked in the controller)
 export const addCarValidator = [
+  body('title')
+    .exists({ values: 'null' }).withMessage('title is required').bail()
+    .isString().withMessage('title must be a string').bail()
+    .trim().notEmpty().withMessage('title is required')
+    .isLength({ max: 150 }).withMessage('title must be at most 150 characters'),
+
   body('rate')
     .exists({ values: 'null' }).withMessage('rate is required').bail()
     .isFloat({ gt: 0, max: 1_000_000 }).withMessage('rate must be a positive number')
@@ -69,9 +80,15 @@ export const addCarValidator = [
 
 const carIdRule = param('id').isUUID().withMessage('Invalid car id');
 
-// PATCH /cars/:id: every field optional, at least one needed. rate, brand and model cannot be null.
+// PATCH /cars/:id: every field optional, at least one needed. title, rate, brand and model cannot be null.
 export const updateCarValidator = [
   carIdRule,
+
+  body('title')
+    .optional()
+    .isString().withMessage('title must be a string').bail()
+    .trim().notEmpty().withMessage('title cannot be empty')
+    .isLength({ max: 150 }).withMessage('title must be at most 150 characters'),
 
   body('rate')
     .optional()
@@ -86,8 +103,15 @@ export const updateCarValidator = [
 
   ...optionalCarRules,
 
-  body().custom(value => CAR_FIELDS.some(name => value?.[name] !== undefined))
-    .withMessage('Send at least one field to update'),
+  body('dltCar').optional().isArray().withMessage('dltCar must be a list of picture ids'),
+  body('dltCar.*.carId').isUUID().withMessage('Invalid picture id'),
+
+  // new images or removed pictures count as a change too
+  body().custom((value, { req }) =>
+    CAR_FIELDS.some(name => value?.[name] !== undefined)
+    || (Array.isArray(req.files) && req.files.length > 0)
+    || (Array.isArray(value?.dltCar) && value.dltCar.length > 0),
+  ).withMessage('Send at least one field to update'),
 ];
 
 // DELETE /cars/:id

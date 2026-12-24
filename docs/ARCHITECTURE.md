@@ -2,7 +2,7 @@
 
 Car rental backend: Express 4 + TypeScript (CommonJS) on PostgreSQL via Prisma, with BullMQ on Redis for background email. See [STRUCTURE.md](STRUCTURE.md) for the file layout.
 
-**Status:** auth and user APIs are built. Cars, bookings and payments exist only as database models; they have no routes yet.
+**Status:** auth, user, car and booking APIs are built. Payments exist only as a database model; they have no routes yet.
 
 ## Process model
 
@@ -19,7 +19,7 @@ routs.ts → module router → middleware chain → controller → service → P
                                                               └──→ queue → worker
 ```
 
-Typical chain: `rateLimiter(n)` → `auth(...roles)` → multer (`utils/s3`) → `parseData()` (parses the JSON `data` field of multipart bodies) → validator → `req_validator()` → controller. Each route uses only the steps it needs.
+Typical chain: `rateLimiter(n)` → `auth(...roles)` → multer (`localImageUpload()` in `utils/localUpload`) → `parseData()` (parses the JSON `data` field of multipart bodies) → validator → `req_validator()` → controller. Each route uses only the steps it needs.
 
 - Controllers are wrapped in `catchAsync` and reply through `sendResponse`: `{ success, message, data, meta? }`.
 - Services hold the business logic and throw `AppError(status, message)`.
@@ -46,7 +46,7 @@ Typical chain: `rateLimiter(n)` → `auth(...roles)` → multer (`utils/s3`) →
 
 - **Signup:** `signup` → OTP email + OTP token → `verify-otp` → account verified → `login`.
 - **Password reset:** `forgot-password` → OTP email + OTP token → `verify-otp` → `reset-password` with the same OTP token. The request is deleted afterwards, so it works once.
-- **Google login:** `POST /auth/login/social` verifies the Firebase ID token against Google's public keys (`utils/firebase.ts`, no service account needed) and accepts only the Google provider, then finds the account by `googleId`, or links the one with the same email, or creates one with the chosen role (default `CUSTOMER`). Linking an account whose email was never verified drops its password and role, because someone else may have created it. Connected accounts get `isSocial: true`: password login, forgot-password and change-password then answer 400. Their Google picture is stored with an empty S3 `key`.
+- **Google login:** `POST /auth/login/social` verifies the Firebase ID token against Google's public keys (`utils/firebase.ts`, no service account needed) and accepts only the Google provider, then finds the account by `googleId`, or links the one with the same email, or creates one with the chosen role (default `CUSTOMER`). Linking an account whose email was never verified drops its password and role, because someone else may have created it. Connected accounts get `isSocial: true`: password login, forgot-password and change-password then answer 400. Their Google picture is stored with an empty `key`.
 - **OTP rules:** stored hashed, valid 10 minutes, 5 attempts, and a new code replaces the previous one of the same type.
 - **Passwords:** bcrypt with `PASSWORD_PEPPER` added. Changing the pepper makes every existing password invalid.
 - Refresh tokens are not stored, so a password change does not end existing sessions.
@@ -82,17 +82,20 @@ Booking 1─1 Payment            n─1 User (customer)
 - `Car.rate` is the price per hour. `Booking.status`: `PENDING`, `CONFIRMED`, `CANCELED`, `COMPLETED`. `Payment.status`: `PENDING`, `PAID`, `FAILED`, `CANCELED`, `REFUNDED`.
 
 To keep in mind when building the booking and payment APIs:
-- Nothing in the database stops two bookings of one car from overlapping; the booking service must check it safely under concurrent requests.
+- Bookings must not overlap. The database does not enforce it: `createBooking` locks the car row (`SELECT ... FOR UPDATE`) in a transaction, then checks for `PENDING` or `CONFIRMED` bookings in the period. Car deletion takes the same lock and refuses while such bookings exist. Any new code that creates bookings or reopens a canceled one must take the lock too.
+- `Booking.amount` is calculated by the server when the booking is made; later changes of the car's rate do not change it.
 - Deleting a user cascades to their cars, bookings and payments, including the payment history. `DELETE /users/delete-account` already does this.
 - Amounts are `Float`, which can cause rounding errors; `Decimal` is safer for money.
 
 ## File uploads
 
-Images go through multer in memory (10 MB; png, jpg, webp) to S3 under a random name (`utils/s3.ts`). The database stores `url` and `key`. Replacing a profile picture or deleting a user also deletes the old profile picture from S3.
+Profile and car pictures are saved on the server's disk by `localImageUpload()` in `utils/localUpload.ts` (5 MB; PNG, JPEG, WebP; random names) under `public/uploads/users` and `public/uploads/cars`, and served at `/uploads/...`. The database stores `url` (built from `SERVER_URL`) and `key` (the path under `public/uploads`). Replacing a profile picture, removing a car picture, or deleting a user or car deletes the old files; so does a request that fails after the upload. There is no cloud storage: every upload goes through `localImageUpload()`. Back up `public/uploads` with the database, and keep it on a persistent volume when deploying.
+
+The whole `public/` folder is served as static files from the site root (`src/index.ts`), so the Stripe return pages work at `/payment-success.html` and `/payment-cancel.html`. Files there need no login, and the email templates in `public/view` are reachable too: never put anything private in `public/`.
 
 ## Configuration
 
 - App settings are read in `src/config/index.ts`. The server refuses to start without `DATABASE_URL`, `PASSWORD_PEPPER` and the three JWT secrets. Exceptions that read `process.env` directly: `prisma.config.ts` and the `ADMIN_*` values in `scripts/seedAdmin.ts`.
 - `CLIENT_URL` is the comma-separated CORS allow-list.
-- Required services: PostgreSQL and Redis. Optional: SMTP (Gmail), AWS S3 and Google login (`FIREBASE_PROJECT_ID`; without it the endpoint returns 503).
+- Required services: PostgreSQL and Redis. Optional: SMTP (Gmail) and Google login (`FIREBASE_PROJECT_ID`; without it the endpoint returns 503).
 - Rate limits are counted in memory per route and IP, so they reset on restart and are not shared between several instances.

@@ -5,9 +5,13 @@ import AppError from '../error/AppError';
 import handelMulterError from '../error/MulterError';
 import handlePrismaError from '../error/PrismaError';
 import { TErrorSources } from '../interface/error';
+import { removeRequestUploads } from '../utils/localUpload';
 
 const globalErrorHandler: ErrorRequestHandler = (err, req, res, next) => {
   if (res.headersSent) return next(err);
+
+  // a failed request must not leave its uploaded files behind
+  void removeRequestUploads(req);
 
   const isDev = config.NODE_ENV === 'development';
 

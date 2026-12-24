@@ -2,27 +2,20 @@ import httpStatus from 'http-status';
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { carService } from './car.service';
-import config from '../../config';
 import AppError from '../../error/AppError';
 import pick from '../../shared/pick';
 import { PaginateOptions } from '../../helper/pagination.helper';
+import { toStoredFile } from '../../utils/localUpload';
 
+// multipart/form-data: `data` (JSON string of the car fields) + `images` files
 const createCar = catchAsync(async (req, res) => {
-  const files = req.files as Express.Multer.File[];
+  const images = ((req.files as Express.Multer.File[]) ?? []).map(toStoredFile);
 
-  const images = files ? files.map((file) => ({
-    base_url: config.SERVER_URL!,
-    path: "/" + file.path
-  })) : [];
-
-  //validate minimum 1 image is required
   if (images.length === 0) {
     throw new AppError(httpStatus.BAD_REQUEST, "At least one image is required for the car");
   }
 
-  req.body.images = images;
-
-  const result = await carService.addNewCar(req.body, req.user.id,);
+  const result = await carService.addNewCar(req.body, images, req.user.id);
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
@@ -32,17 +25,9 @@ const createCar = catchAsync(async (req, res) => {
 });
 
 const updateCar = catchAsync(async (req, res) => {
+  const images = ((req.files as Express.Multer.File[]) ?? []).map(toStoredFile);
 
-  const files = req.files as Express.Multer.File[];
-
-  const images = files ? files.map((file) => ({
-    base_url: config.SERVER_URL!,
-    path: "/" + file.path
-  })) : [];
-
-  req.body.images = images;
-
-  const result = await carService.updateCarById(req.params.id, req.body, req?.user);
+  const result = await carService.updateCarById(req.params.id, req.body, images, req.user);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -66,6 +51,27 @@ const allCars = catchAsync(async (req, res) => {
   });
 });
 
+const myCars = catchAsync(async (req, res) => {
+  const { data, meta } = await carService.getMyCars(req.user.id, pick(req.query, PaginateOptions));
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Your cars retrieved successfully',
+    data,
+    meta,
+  });
+});
+
+const carDetails = catchAsync(async (req, res) => {
+  const result = await carService.getCarById(req.params.id);
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Car details retrieved successfully',
+    data: result,
+  });
+});
+
 const deleteCar = catchAsync(async (req, res) => {
   await carService.deleteCarById(req.params.id, req.user);
   sendResponse(res, {
@@ -75,4 +81,4 @@ const deleteCar = catchAsync(async (req, res) => {
   });
 });
 
-export const carController = { createCar, updateCar, deleteCar, allCars };
+export const carController = { createCar, updateCar, deleteCar, allCars, myCars, carDetails };

@@ -3,11 +3,14 @@ import { Role } from '../../../generated/prisma/enums';
 import auth from '../../middleware/auth';
 import parseData from '../../middleware/parseData';
 import req_validator from '../../middleware/req_validation';
-import { image_Upload } from '../../utils/s3';
+import { localImageUpload } from '../../utils/localUpload';
 import { userController } from './user.controller';
 import { statusUpdateValidator, updateProfileValidator } from './user.validator';
 
 const router = Router();
+
+// profile pictures go to public/uploads/users, served at /uploads/users/<file>
+const profilePicture = localImageUpload('users', 1).single('picture');
 
 // ---------- any logged-in user ----------
 router.get('/my-profile', auth(), userController.getMyProfile);
@@ -16,7 +19,7 @@ router.get('/my-profile', auth(), userController.getMyProfile);
 router.patch(
   '/update-my-profile',
   auth(),
-  image_Upload.single('picture'),
+  profilePicture,
   parseData(),
   updateProfileValidator,
   req_validator(),

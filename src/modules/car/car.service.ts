@@ -1,31 +1,26 @@
 import httpStatus from 'http-status';
 
-import { Car, CarType, Prisma, Role } from "../../../generated/prisma/client";
+import { BookingStatus, Car, CarType, Prisma, Role } from "../../../generated/prisma/client";
 import AppError from "../../error/AppError";
 import prisma from "../../shared/prisma";
 import { paginationHelper, TPaginationOptions } from '../../helper/pagination.helper';
+import pick from '../../shared/pick';
+import { deleteLocalUpload, TStoredFile } from '../../utils/localUpload';
+import { CAR_FIELDS } from './car.validator';
 
-type CarImage = {
-  images: { key: string, url: string }[],
-}
+/** Only allow-listed fields reach the database: ownerId, id or pictures can never come from the body */
+const carFields = (payload: Record<string, unknown>) => pick(payload, [...CAR_FIELDS]);
 
-const addNewCar = async (payload: Car & CarImage, userId: string): Promise<any> => {
-
-  const { images, ...carData } = payload;
-
-  const newCar = await prisma.car.create({
+const addNewCar = async (payload: Record<string, unknown>, images: TStoredFile[], ownerId: string) => {
+  return prisma.car.create({
     data: {
-      ...carData,
-      pictures: {
-        create: images
-      },
-      ownerId: userId,
+      ...(carFields(payload) as Omit<Prisma.CarUncheckedCreateInput, 'ownerId'>),
+      ownerId,
+      pictures: { create: images },
     },
+    include: { pictures: true },
   });
-
-  return newCar;
-
-}
+};
 
 const getCars = async (query: Record<string, unknown>, options: TPaginationOptions) => {
 
@@ -115,33 +110,53 @@ const getCars = async (query: Record<string, unknown>, options: TPaginationOptio
 
 }
 
-const getCarById = async (carId: string): Promise<Car | null> => {
+/** The logged-in owner's cars, newest first, with pagination */
+const getMyCars = async (ownerId: string, options: TPaginationOptions) => {
+  const { limit, skip, sortBy, sortOrder, page } = paginationHelper.calculatePagination(options, [
+    'createdAt', 'rate', 'title',
+  ]);
+
+  const where: Prisma.CarWhereInput = { ownerId };
+
+  const [cars, total] = await Promise.all([
+    prisma.car.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { [sortBy]: sortOrder },
+      include: { pictures: true },
+    }),
+    prisma.car.count({ where }),
+  ]);
+
+  return { data: cars, meta: paginationHelper.generatePaginationMeta({ page, limit, total }) };
+};
+
+/** Public car details. Only the owner's public profile is included, never their auth data. */
+const getCarById = async (carId: string) => {
   const car = await prisma.car.findUnique({
-    where: {
-      id: carId,
-      include: {
-        pictures: true,
-        owner: true
-      },
+    where: { id: carId },
+    include: {
+      pictures: { orderBy: { createdAt: 'asc' } },
+      owner: { select: { id: true, name: true, picture: { select: { url: true } } } },
     },
   });
+
+  if (!car) {
+    throw new AppError(httpStatus.NOT_FOUND, "Car does not exist");
+  }
 
   return car;
 }
 
 const updateCarById = async (
   carId: string,
-  carData: Partial<Car> & {
-    images?: { url: string; key: string }[];
-    dltCar?: { carId: string }[];
-  },
-  user : {id : string, role : string}
-): Promise<Car | null> => {
-
+  carData: Record<string, unknown> & { dltCar?: { carId: string }[] },
+  images: TStoredFile[],
+  user: { id: string; role: string },
+) => {
   // Check car existence and ownership
-  const car = await prisma.car.findUnique({
-    where: { id: carId },
-  });
+  const car = await prisma.car.findUnique({ where: { id: carId } });
 
   if (!car) {
     throw new AppError(httpStatus.NOT_FOUND, "Car does not exist");
@@ -151,51 +166,66 @@ const updateCarById = async (
     throw new AppError(httpStatus.FORBIDDEN, "Access denied");
   }
 
-  const { images, dltCar, ...payload } = carData;
+  // `dltCar` holds the ids of pictures to remove; only this car's pictures can match
+  const removeIds = (carData.dltCar ?? []).map(item => item.carId);
+  const removed = removeIds.length
+    ? await prisma.carPicture.findMany({ where: { carId, id: { in: removeIds } } })
+    : [];
+
+  // a car needs at least one picture, as when it is added
+  if (removed.length > 0) {
+    const pictureCount = await prisma.carPicture.count({ where: { carId } });
+    if (pictureCount - removed.length + images.length < 1) {
+      throw new AppError(httpStatus.BAD_REQUEST, "A car needs at least one picture");
+    }
+  }
 
   const updatedCar = await prisma.car.update({
     where: { id: carId },
     data: {
-      ...payload,
-
-      ...(images?.length && {
-        pictures: {
-          create: images,
-        },
-      }),
-
-      ...(dltCar?.length && {
-        pictures: {
-          deleteMany: {
-            id: {
-              in: dltCar.map((item) => item.carId),
-            },
-          },
-        },
-      }),
+      ...(carFields(carData) as Prisma.CarUpdateInput),
+      pictures: {
+        ...(removed.length && { deleteMany: { id: { in: removed.map(picture => picture.id) } } }),
+        ...(images.length && { create: images }),
+      },
     },
+    include: { pictures: true },
   });
+
+  await Promise.all(removed.map(picture => deleteLocalUpload(picture.key)));
 
   return updatedCar;
 };
 
-const deleteCarById = async (carId: string, user : {id : string, role : string}): Promise<Car | null> => {
+const deleteCarById = async (carId: string, user: { id: string; role: string }) => {
   //check car exist
-  const car = await prisma.car.findFirst({ where: { id: carId } });
+  const car = await prisma.car.findFirst({ where: { id: carId }, include: { pictures: true } });
   if (!car) {
     throw new AppError(httpStatus.NOT_FOUND, "Car does not exist")
   }
 
   //check the car owner
-  if (car?.ownerId !== user?.id && user?.role !== Role.ADMIN) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Access denied")
+  if (car.ownerId !== user?.id && user?.role !== Role.ADMIN) {
+    throw new AppError(httpStatus.FORBIDDEN, "Access denied")
   }
 
-  const deletedCar = await prisma.car.delete({
-    where: {
-      id: carId,
-    },
+  // same row lock as booking creation, so no booking can be added between the check and the delete
+  const deletedCar = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM cars WHERE id = ${carId} FOR UPDATE`;
+
+    const activeBooking = await tx.booking.findFirst({
+      where: { carId, status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] } },
+      select: { id: true },
+    });
+    if (activeBooking) {
+      throw new AppError(httpStatus.CONFLICT, "The car has pending or confirmed bookings and cannot be deleted");
+    }
+
+    return tx.car.delete({ where: { id: carId } });
   });
+
+  // the picture rows are deleted with the car (cascade); remove their files too
+  await Promise.all(car.pictures.map(picture => deleteLocalUpload(picture.key)));
 
   return deletedCar;
 }
@@ -205,5 +235,6 @@ export const carService = {
   getCarById,
   updateCarById,
   deleteCarById,
-  getCars
+  getCars,
+  getMyCars,
 };

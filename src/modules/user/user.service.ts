@@ -5,7 +5,7 @@ import AppError from '../../error/AppError';
 import { paginationHelper, TPaginationOptions } from '../../helper/pagination.helper';
 import pick from '../../shared/pick';
 import prisma from '../../shared/prisma';
-import { deleteFromS3, uploadImageToS3 } from '../../utils/s3';
+import { deleteLocalUpload, toStoredFile } from '../../utils/localUpload';
 
 /** Never include the whole `auth` relation: it holds the password hash */
 const publicUser = {
@@ -42,14 +42,15 @@ const updateProfile = async (
   const oldPicture = file && (await prisma.profilePicture.findUnique({ where: { userId } }));
 
   if (file) {
-    const picture = await uploadImageToS3(file, 'images/user');
+    const picture = toStoredFile(file);
     data.picture = { upsert: { update: picture, create: picture } };
   }
 
   const result = await prisma.user.update({ where: { id: userId }, data, include: publicUser });
 
   if (oldPicture) {
-    await deleteFromS3(oldPicture.key);
+    // Google pictures have an empty key: nothing to delete
+    await deleteLocalUpload(oldPicture.key);
   }
 
   return result;
@@ -103,7 +104,7 @@ const deleteUser = async (id: string) => {
   });
 
   if (user.picture) {
-    await deleteFromS3(user.picture.key);
+    await deleteLocalUpload(user.picture.key);
   }
 };
 
